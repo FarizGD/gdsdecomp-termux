@@ -34,6 +34,8 @@ def get_cargo_target(build_env):
     if build_env["platform"] == "macos":
         return f"{arch_part}-apple-darwin"
     if build_env["platform"] == "linuxbsd":
+        if os.getenv("GDRE_TERMUX_TARGET") == "1":
+            return f"{arch_part}-linux-android"
         if arch_part == "archv7":
             return f"{arch_part}-unknown-linux-gnueabihf"
         return f"{arch_part}-unknown-linux-gnu"
