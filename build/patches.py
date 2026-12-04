@@ -10,6 +10,11 @@ CORE_PATCHES = [
         "target": "main/main.cpp",
         "marker": "gdre::modify_cli_args",
     },
+    {
+        "patch": "modules/gdsdecomp/patches/linuxbsd-termux.patch",
+        "target": "platform/linuxbsd/detect.py",
+        "marker": "GDRE_TERMUX_TARGET",
+    },
 ]
 
 
