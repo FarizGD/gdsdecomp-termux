@@ -78,6 +78,9 @@ jobs:
           echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_AR=$TOOLCHAIN/llvm-ar" >> "$GITHUB_ENV"
           "$TOOLCHAIN/aarch64-linux-android${ANDROID_API}-clang" --version
 
+      - name: Apply Android/Bionic host-target compatibility patch
+        run: git apply --whitespace=nowarn modules/gdsdecomp/patches/linuxbsd-termux.patch
+
       - name: Build headless Godot CLI for Android Bionic
         shell: bash
         run: |
