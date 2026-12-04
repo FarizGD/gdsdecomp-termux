@@ -30,7 +30,7 @@ diff --git a/platform/linuxbsd/detect.py b/platform/linuxbsd/detect.py
          if env["execinfo"]:
              env.Append(LIBS=["execinfo"])
              env.Append(CPPDEFINES=["CRASH_HANDLER_ENABLED"])
-@@ -569,7 +575,7 @@
+@@ -569,8 +575,8 @@
      # Link those statically for portability
      if env["use_static_cpp"]:
          env.Append(LINKFLAGS=["-static-libgcc", "-static-libstdc++"])
