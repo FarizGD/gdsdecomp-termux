@@ -1,0 +1,119 @@
+name: Native Termux ARM64 CLI
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "**"
+      - "!**.md"
+      - "!LICENSE"
+      - "!.github/workflows/static_checks.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-termux-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_REPOSITORY: nikitalita/godot
+  GODOT_MAIN_SYNC_REF: gdre-wb-f964fa714f5
+  ANDROID_API: "24"
+  SCONSFLAGS: verbose=yes warnings=all werror=no module_text_server_fb_enabled=yes minizip=yes deprecated=yes angle=no accesskit=no
+  SCONSFLAGS_TEMPLATE: no_editor_splash=yes module_camera_enabled=no module_mobile_vr_enabled=no module_upnp_enabled=no module_websocket_enabled=no module_csg_enabled=yes module_gridmap_enabled=yes builtin_freetype=yes builtin_libpng=yes builtin_zlib=yes builtin_libwebp=yes builtin_libvorbis=yes builtin_libogg=yes disable_3d=no x11=no wayland=no alsa=no pulseaudio=no dbus=no udev=no
+
+jobs:
+  build:
+    name: Build Bionic ARM64 CLI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout Godot engine fork
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.GODOT_REPOSITORY }}
+          ref: ${{ env.GODOT_MAIN_SYNC_REF }}
+
+      - name: Checkout GDRE module
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.sha }}
+          path: modules/gdsdecomp
+          fetch-depth: 0
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config python3 python3-pip zip unzip
+          python3 -m pip install --user --break-system-packages scons==4.10.1
+
+      - name: Set up Android NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK 28
+        run: |
+          sdkmanager "ndk;28.1.13356709"
+          echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/28.1.13356709" >> "$GITHUB_ENV"
+          echo "$ANDROID_SDK_ROOT/ndk/28.1.13356709/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+
+      - name: Set up Rust for Android ARM64
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Configure Android-targeted compiler
+        shell: bash
+        run: |
+          TOOLCHAIN="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "CC=$TOOLCHAIN/aarch64-linux-android${ANDROID_API}-clang" >> "$GITHUB_ENV"
+          echo "CXX=$TOOLCHAIN/aarch64-linux-android${ANDROID_API}-clang++" >> "$GITHUB_ENV"
+          echo "AR=$TOOLCHAIN/llvm-ar" >> "$GITHUB_ENV"
+          echo "RANLIB=$TOOLCHAIN/llvm-ranlib" >> "$GITHUB_ENV"
+          echo "STRIP=$TOOLCHAIN/llvm-strip" >> "$GITHUB_ENV"
+          "$TOOLCHAIN/aarch64-linux-android${ANDROID_API}-clang" --version
+
+      - name: Build headless Godot CLI for Android Bionic
+        shell: bash
+        run: |
+          set -euxo pipefail
+          scons platform=linuxbsd target=template_release arch=arm64 use_llvm=yes \
+            CC="$CC" CXX="$CXX" AR="$AR" RANLIB="$RANLIB" STRIP="$STRIP" \
+            ${SCONSFLAGS} ${SCONSFLAGS_TEMPLATE} \
+            disable_godot_mono_decomp=yes disable_gifski=yes \
+            production=yes debug_symbols=no optimize=size use_lto=no -j2
+
+      - name: Verify Android ELF output
+        shell: bash
+        run: |
+          set -euxo pipefail
+          BIN="$(find bin -maxdepth 1 -type f -name 'godot.linuxbsd.template_release.arm64*' -print -quit)"
+          test -n "$BIN"
+          mkdir -p dist/gdre-tools/standalone
+          cp "$BIN" dist/gdre-tools/gdre_tools
+          cp -a modules/gdsdecomp/standalone/. dist/gdre-tools/standalone/
+          TOOLCHAIN="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$TOOLCHAIN/llvm-readelf" -h dist/gdre-tools/gdre_tools | tee dist/elf-header.txt
+          "$TOOLCHAIN/llvm-readelf" -l dist/gdre-tools/gdre_tools | tee dist/elf-program-headers.txt
+          grep -q 'AArch64' dist/elf-header.txt
+          grep -q '/system/bin/linker64' dist/elf-program-headers.txt
+          if "$TOOLCHAIN/llvm-readelf" -d dist/gdre-tools/gdre_tools | grep -E 'GLIBC_|GLIBCXX_'; then
+            echo "Unexpected glibc symbol version dependency"
+            exit 1
+          fi
+          printf '%s\n' \
+            "Native Android Bionic ARM64 build." \
+            "Built with Android NDK API ${ANDROID_API}." \
+            "Must be smoke-tested on-device in Termux before considered usable." \
+            > dist/gdre-tools/BUILD-INFO.txt
+          (cd dist && tar -cJf gdre-tools-termux-arm64.tar.xz gdre-tools)
+
+      - name: Upload native Termux ARM64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gdre-tools-native-termux-arm64
+          path: dist/gdre-tools-termux-arm64.tar.xz
+          if-no-files-found: error
+          retention-days: 30
