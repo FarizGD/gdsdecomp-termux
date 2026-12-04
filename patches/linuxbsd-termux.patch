@@ -1,0 +1,38 @@
+diff --git a/platform/linuxbsd/detect.py b/platform/linuxbsd/detect.py
+index 0000000..0000000 100644
+--- a/platform/linuxbsd/detect.py
++++ b/platform/linuxbsd/detect.py
+@@ -1,4 +1,5 @@
+ import os
++import os as _os
+ import platform
+ import sys
+ from typing import TYPE_CHECKING
+@@ -121,6 +122,8 @@ def configure(env: "SConsEnvironment"):
+     validate_arch(env["arch"], get_name(), supported_arches)
+ 
++    # GDRE native Termux cross-build: host is Linux/glibc, target is Android/Bionic.
++    is_android_target = _os.environ.get("GDRE_TERMUX_TARGET") == "1"
+     ## Build type
+ 
+     # Cross-compilation
+@@ -319,7 +322,8 @@ def configure(env: "SConsEnvironment"):
+-    env.Append(LIBS=["pthread"])
++    if not is_android_target:
++        env.Append(LIBS=["pthread"])
+ 
+     if platform.system() == "Linux":
+         env.Append(LIBS=["dl"])
+@@ -327,7 +331,9 @@ def configure(env: "SConsEnvironment"):
+-    if platform.libc_ver()[0] != "glibc":
++    if is_android_target:
++        print_info("Android/Bionic target: disabling the glibc-specific crash handler.")
++    elif platform.libc_ver()[0] != "glibc":
+         if env["execinfo"]:
+             env.Append(LIBS=["execinfo"])
+             env.Append(CPPDEFINES=["CRASH_HANDLER_ENABLED"])
+@@ -342,7 +348,7 @@ def configure(env: "SConsEnvironment"):
+     else:
+-        if env["use_llvm"] and platform.system() != "FreeBSD":
++        if env["use_llvm"] and platform.system() != "FreeBSD" and not is_android_target:
+             env.Append(LIBS=["atomic"])
